@@ -269,7 +269,7 @@
               </form>
               {% endif %}
               {% if status_key == 'aprovado' and vaga.empresa_id %}
-              <a href="{{ url_for('contrato_novo') }}?empresa_id={{ vaga.empresa_id }}"
+              <a href="{{ url_for('contrato_novo') }}?empresa_id={{ vaga.empresa_id }}{% if c.estagiario_id %}&estagiario_id={{ c.estagiario_id }}{% endif %}{% if c.cand_ie_id %}&ie_id={{ c.cand_ie_id }}{% endif %}"
                  class="btn btn-xs btn-success" style="font-size:.75rem;padding:2px 8px">
                 <i class="bi bi-file-earmark-plus me-1"></i>Criar Contrato
               </a>

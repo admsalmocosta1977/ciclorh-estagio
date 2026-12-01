@@ -1996,7 +1996,14 @@ def contrato_novo():
                                    estagiarios=estagiarios, empresas=empresas_list,
                                    ies=ies_list, areas=areas_list, aditivos=[],
                                    relatorios=[], relatorio_pendente=False)
-    return render_template('contratos/form.html', c=None,
+    prefill = None
+    if request.args.get('empresa_id') or request.args.get('estagiario_id') or request.args.get('ie_id'):
+        prefill = {
+            'empresa_id': request.args.get('empresa_id', ''),
+            'estagiario_id': request.args.get('estagiario_id', ''),
+            'ie_id': request.args.get('ie_id', ''),
+        }
+    return render_template('contratos/form.html', c=prefill,
                            estagiarios=estagiarios, empresas=empresas_list, ies=ies_list,
                            areas=areas_list, aditivos=[])
 
@@ -3806,6 +3813,11 @@ def vaga_detalhe(id):
         abort(404)
     candidaturas = _q("""SELECT c.*, ca.nome as cand_nome, ca.curso, ca.whatsapp,
                                 ca.disponibilidade, ca.id as cand_id, ca.cpf as cand_cpf,
+                                ca.ie_id as cand_ie_id,
+                                (SELECT e.id FROM estagiario e
+                                 WHERE NULLIF(TRIM(COALESCE(e.cpf,'')), '') IS NOT NULL
+                                   AND e.cpf = ca.cpf
+                                 LIMIT 1) AS estagiario_id,
                                 (SELECT co.id FROM contrato co
                                  JOIN estagiario e ON e.id = co.estagiario_id
                                  WHERE NULLIF(TRIM(COALESCE(e.cpf,'')), '') IS NOT NULL
