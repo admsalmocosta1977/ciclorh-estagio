@@ -1997,11 +1997,43 @@ def contrato_novo():
                                    ies=ies_list, areas=areas_list, aditivos=[],
                                    relatorios=[], relatorio_pendente=False)
     prefill = None
-    if request.args.get('empresa_id') or request.args.get('estagiario_id') or request.args.get('ie_id'):
+    cand_id_arg = request.args.get('candidato_id')
+    if cand_id_arg:
+        cand = _q("SELECT * FROM candidato WHERE id=%s", (cand_id_arg,), one=True)
+        if cand:
+            # Busca estagiário por CPF; cria se não existir
+            est_id = ''
+            if cand.get('cpf'):
+                est = _q("SELECT id FROM estagiario WHERE cpf=%s LIMIT 1", (cand['cpf'],), one=True)
+                if est:
+                    est_id = est['id']
+                else:
+                    dt_nasc = cand['data_nascimento'].strftime('%Y-%m-%d') if cand.get('data_nascimento') else None
+                    sem_raw = cand.get('semestre')
+                    try:
+                        sem_val = int(''.join(filter(str.isdigit, str(sem_raw)))) if sem_raw else None
+                    except (ValueError, TypeError):
+                        sem_val = None
+                    est_id = _ins("""INSERT INTO estagiario
+                        (nome, cpf, email, telefone, data_nascimento, cidade, estado, semestre, ie_id, obs)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (cand['nome'], cand['cpf'], cand.get('email'), cand.get('whatsapp'),
+                         dt_nasc, cand.get('cidade'), cand.get('estado'),
+                         sem_val, cand.get('ie_id'), cand.get('obs')))
+                    _log('criar', 'estagiario', est_id,
+                         'Criado via Criar Contrato a partir do candidato: ' + cand['nome'])
+                    estagiarios = _q("SELECT * FROM estagiario WHERE status='ativo' ORDER BY nome")
+            prefill = {
+                'empresa_id': request.args.get('empresa_id', ''),
+                'estagiario_id': str(est_id) if est_id else '',
+                'ie_id': str(cand.get('ie_id') or ''),
+                'curso': cand.get('curso') or '',
+            }
+    elif request.args.get('empresa_id'):
         prefill = {
             'empresa_id': request.args.get('empresa_id', ''),
-            'estagiario_id': request.args.get('estagiario_id', ''),
-            'ie_id': request.args.get('ie_id', ''),
+            'estagiario_id': '',
+            'ie_id': '',
         }
     return render_template('contratos/form.html', c=prefill,
                            estagiarios=estagiarios, empresas=empresas_list, ies=ies_list,
