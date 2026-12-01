@@ -1310,7 +1310,7 @@ function checkVinculo() {
   const divWrap = document.getElementById('div-aviso-vinculo');
   const el = document.getElementById('aviso-vinculo');
   if (!estId || !empId) { divWrap.style.display = 'none'; return; }
-  const excludeId = {{ c.id if c else 'null' }};
+  const excludeId = {{ c.id if (c and c.id) else 'null' }};
   let url = '/api/check-vinculo/' + estId + '/' + empId;
   if (excludeId) url += '?exclude=' + excludeId;
   fetch(url).then(r => r.json()).then(d => {
