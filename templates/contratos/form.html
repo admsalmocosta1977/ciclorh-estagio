@@ -2227,12 +2227,15 @@ function toggleAiHorario() {
   function parseTexto(texto) {
     const t = normalizar(texto);
     const resultados = [];
-    // Divide por ponto-e-vírgula ou " e " seguido de dia
-    const partes = t.split(/;\s*|\s+e\s+(?=(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|seg|ter|qua|qui|sex|sab|dom|todos))/);
+    // Divide por ";" ou por " e " seguido de início de dia (letra)
+    // Usa split com lookahead simples para evitar falso split em "segunda a sexta"
+    const partes = t.split(/;\s*|\s+e\s+(?=[a-z])/);
     for (const parte of partes) {
       const p = parte.trim();
-      // Formato: [dias] HH:MM a HH:MM  ou [dias] HH:MM - HH:MM
-      const m = p.match(/^(.+?)\s+[-:]?\s*(\d{1,2}(?::\d{2})?)\s+(?:a|-)\s+(\d{1,2}(?::\d{2})?)$/);
+      if (!p) continue;
+      // Greedy (.+) para capturar dias — ancora no faixa de horário no FINAL da string
+      // Ex: "segunda a sexta 13:00 a 18:00" → dias="segunda a sexta", ini=13:00, fim=18:00
+      const m = p.match(/^(.+)\s+(\d{1,2}(?::\d{2})?)\s+(?:a|-)\s+(\d{1,2}(?::\d{2})?)$/);
       if (m) {
         const dias = parseDias(m[1]);
         const ini = parseHora(m[2]), fim = parseHora(m[3]);
