@@ -4244,12 +4244,17 @@ def candidatura_status(id):
                     msg_est = ' (Estagiário já cadastrado — <a href="' + link_est + '" class="alert-link">ver cadastro →</a>)'
                 else:
                     dt_nasc = cand['data_nascimento'].strftime('%Y-%m-%d') if cand.get('data_nascimento') else None
+                    sem_raw = cand.get('semestre')
+                    try:
+                        sem_val = int(''.join(filter(str.isdigit, str(sem_raw)))) if sem_raw else None
+                    except (ValueError, TypeError):
+                        sem_val = None
                     novo_id = _ins("""INSERT INTO estagiario
                         (nome, cpf, email, telefone, data_nascimento, cidade, estado, semestre, ie_id, obs)
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (cand['nome'], cand['cpf'], cand.get('email'), cand.get('whatsapp'),
                          dt_nasc, cand.get('cidade'), cand.get('estado'),
-                         cand.get('semestre'), cand.get('ie_id'), cand.get('obs')))
+                         sem_val, cand.get('ie_id'), cand.get('obs')))
                     _log('criar', 'estagiario', novo_id, 'Criado automaticamente ao aprovar candidato: ' + cand['nome'])
                     link_est = url_for('estagiario_editar', id=novo_id)
                     msg_est = ' Estagiário cadastrado automaticamente! <a href="' + link_est + '" class="alert-link">Completar cadastro →</a>'
