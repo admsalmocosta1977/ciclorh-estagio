@@ -53,7 +53,7 @@
           <div class="position-relative">
             <input type="hidden" name="estagiario_id" id="sel-estagiario" value="{{ c.estagiario_id if c else '' }}">
             <input type="text" id="txt-estagiario" class="form-control" autocomplete="off"
-                   placeholder="Digite nome do estagiário…">
+                   placeholder="Digite nome do estagiário…" value="{{ c.estagiario_nome if c else '' }}">
             <div id="drop-estagiario" class="ac-drop"></div>
             <div class="invalid-feedback">Selecione um estagiário da lista.</div>
           </div>
@@ -68,7 +68,7 @@
           <div class="position-relative">
             <input type="hidden" name="empresa_id" id="sel-empresa" value="{{ c.empresa_id if c else '' }}">
             <input type="text" id="txt-empresa" class="form-control" autocomplete="off"
-                   placeholder="Digite nome fantasia da empresa…">
+                   placeholder="Digite nome fantasia da empresa…" value="{{ c.empresa_nome if c else '' }}">
             <div id="drop-empresa" class="ac-drop"></div>
             <div class="invalid-feedback">Selecione uma empresa da lista.</div>
           </div>
@@ -83,7 +83,7 @@
           <div class="position-relative">
             <input type="hidden" name="ie_id" id="sel-ie" value="{{ c.ie_id if c else '' }}">
             <input type="text" id="txt-ie" class="form-control" autocomplete="off"
-                   placeholder="Digite nome ou sigla da IE…">
+                   placeholder="Digite nome ou sigla da IE…" value="{{ c.ie_nome if c else '' }}">
             <div id="drop-ie" class="ac-drop"></div>
             <div class="invalid-feedback">Selecione uma instituição da lista.</div>
           </div>

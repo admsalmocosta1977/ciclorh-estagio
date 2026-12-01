@@ -2023,17 +2023,39 @@ def contrato_novo():
                     _log('criar', 'estagiario', est_id,
                          'Criado via Criar Contrato a partir do candidato: ' + cand['nome'])
                     estagiarios = _q("SELECT * FROM estagiario WHERE status='ativo' ORDER BY nome")
+            emp_id = request.args.get('empresa_id', '')
+            # Busca nomes para exibição direta nos campos (independe de status ativo)
+            emp_nome = ''
+            if emp_id:
+                emp_row = _q("SELECT COALESCE(nome_fantasia, nome) AS display FROM empresa WHERE id=%s", (emp_id,), one=True)
+                emp_nome = emp_row['display'] if emp_row else ''
+            est_nome = ''
+            if est_id:
+                est_row = _q("SELECT nome FROM estagiario WHERE id=%s", (est_id,), one=True)
+                est_nome = est_row['nome'] if est_row else ''
+            else:
+                est_nome = cand['nome']  # candidato vira estagiário; sem CPF mostra o nome como sugestão
+            ie_nome = ''
+            if cand.get('ie_id'):
+                ie_row = _q("SELECT COALESCE(NULLIF(TRIM(sigla),''), nome) AS label FROM ie WHERE id=%s", (cand['ie_id'],), one=True)
+                ie_nome = ie_row['label'] if ie_row else ''
             prefill = {
-                'empresa_id': request.args.get('empresa_id', ''),
+                'empresa_id':    emp_id,
+                'empresa_nome':  emp_nome,
                 'estagiario_id': str(est_id) if est_id else '',
-                'ie_id': str(cand.get('ie_id') or ''),
-                'curso': cand.get('curso') or '',
+                'estagiario_nome': est_nome,
+                'ie_id':         str(cand.get('ie_id') or ''),
+                'ie_nome':       ie_nome,
+                'curso':         cand.get('curso') or '',
             }
     elif request.args.get('empresa_id'):
+        emp_id = request.args.get('empresa_id', '')
+        emp_row = _q("SELECT COALESCE(nome_fantasia, nome) AS display FROM empresa WHERE id=%s", (emp_id,), one=True)
         prefill = {
-            'empresa_id': request.args.get('empresa_id', ''),
-            'estagiario_id': '',
-            'ie_id': '',
+            'empresa_id':   emp_id,
+            'empresa_nome': emp_row['display'] if emp_row else '',
+            'estagiario_id': '', 'estagiario_nome': '',
+            'ie_id': '',         'ie_nome': '',
         }
     return render_template('contratos/form.html', c=prefill,
                            estagiarios=estagiarios, empresas=empresas_list, ies=ies_list,
