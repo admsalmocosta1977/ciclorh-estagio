@@ -1,0 +1,189 @@
+{% extends 'base.html' %}
+{% block title %}Notas Fiscais{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Notas Fiscais de Serviço</h4>
+    <p class="text-muted small mb-0">Registros importados via XML NFS-e</p>
+  </div>
+  <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalUpload">
+    <i class="bi bi-upload me-1"></i> Importar XML
+  </button>
+</div>
+
+{# Filtros #}
+<form method="GET" class="row g-2 mb-3 align-items-end">
+  <div class="col-sm-5">
+    <label class="form-label small">Empresa</label>
+    <select name="empresa_id" class="form-select form-select-sm">
+      <option value="">Todas as empresas</option>
+      {% for e in empresas %}
+      <option value="{{ e.id }}" {% if empresa_id == e.id %}selected{% endif %}>
+        {{ e.nome_fantasia or e.nome }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-3">
+    <label class="form-label small">Mês / Ano</label>
+    <input type="month" name="mes" class="form-control form-control-sm" value="{{ mes }}">
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-secondary btn-sm">Filtrar</button>
+    <a href="{{ url_for('notas_fiscais_lista') }}" class="btn btn-link btn-sm">Limpar</a>
+  </div>
+</form>
+
+{# Totalizadores #}
+{% if notas %}
+<div class="row g-2 mb-3">
+  <div class="col-sm-4">
+    <div class="card card-body py-2 px-3 bg-light">
+      <div class="small text-muted">Valor Total Serviços</div>
+      <div class="fw-bold">R$ {{ '%.2f'|format(total_val) | replace('.', ',') }}</div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card card-body py-2 px-3 bg-light">
+      <div class="small text-muted">Total ISS</div>
+      <div class="fw-bold">R$ {{ '%.2f'|format(total_iss) | replace('.', ',') }}</div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card card-body py-2 px-3 bg-light">
+      <div class="small text-muted">Total Líquido</div>
+      <div class="fw-bold">R$ {{ '%.2f'|format(total_liq) | replace('.', ',') }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# Tabela #}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>N.º NFS-e</th>
+          <th>Emissão</th>
+          <th>Competência</th>
+          <th>Empresa / Tomador</th>
+          <th class="text-end">Valor Serviços</th>
+          <th class="text-end">ISS</th>
+          <th class="text-end">Valor Líquido</th>
+          <th class="text-center">Cód. Verificação</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for n in notas %}
+        <tr>
+          <td class="fw-semibold">{{ n.numero }}</td>
+          <td>{{ fmt_date(n.data_emissao) }}</td>
+          <td>{{ fmt_date(n.competencia) if n.competencia else '—' }}</td>
+          <td>
+            {% if n.emp_fantasia or n.emp_nome %}
+              {{ n.emp_fantasia or n.emp_nome }}
+            {% elif n.tomador_nome %}
+              <span class="text-warning" title="Empresa não vinculada ao cadastro">⚠</span>
+              {{ n.tomador_nome }}
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          <td class="text-end">{{ br_currency(n.valor_servicos) if n.valor_servicos else '—' }}</td>
+          <td class="text-end">{{ br_currency(n.valor_iss) if n.valor_iss else '—' }}</td>
+          <td class="text-end fw-semibold">{{ br_currency(n.valor_liquido) if n.valor_liquido else '—' }}</td>
+          <td class="text-center">
+            {% if n.codigo_verificacao %}
+              <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.7rem">{{ n.codigo_verificacao }}</span>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-end">
+            {% if current_user.is_admin %}
+            <form method="POST" action="{{ url_for('notas_fiscais_excluir', id=n.id) }}"
+                  onsubmit="return confirm('Excluir a NFS-e n.º {{ n.numero }}?')" style="display:inline">
+              <button class="btn btn-link btn-sm text-danger p-0" title="Excluir">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+            {% endif %}
+            {% if n.xml_raw %}
+            <button class="btn btn-link btn-sm text-secondary p-0 ms-1"
+                    title="Ver descrição dos serviços"
+                    data-bs-toggle="modal" data-bs-target="#modalDesc{{ n.id }}">
+              <i class="bi bi-eye"></i>
+            </button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="text-center text-muted py-4">
+            Nenhuma nota fiscal registrada. Importe um XML para começar.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# Modais de descrição #}
+{% for n in notas %}
+{% if n.xml_raw %}
+<div class="modal fade" id="modalDesc{{ n.id }}" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title">NFS-e n.º {{ n.numero }} — Descrição dos Serviços</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small" style="white-space:pre-wrap">{{ n.descricao_servicos or '—' }}</p>
+        {% if n.obs %}<hr><p class="small text-muted"><strong>Obs:</strong> {{ n.obs }}</p>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+
+{# Modal Upload #}
+<div class="modal fade" id="modalUpload" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title"><i class="bi bi-upload me-1"></i> Importar NFS-e via XML</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <form method="POST" action="{{ url_for('notas_fiscais_upload') }}" enctype="multipart/form-data">
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Arquivo XML da NFS-e <span class="text-danger">*</span></label>
+            <input type="file" name="xml_file" class="form-control" accept=".xml" required>
+            <div class="form-text">Baixe o XML da nota após a emissão no portal gov.br</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Vincular à empresa <span class="text-muted small">(opcional — detectado automaticamente pelo CNPJ)</span></label>
+            <select name="empresa_id" class="form-select">
+              <option value="">Detectar pelo CNPJ do tomador</option>
+              {% for e in empresas %}
+              <option value="{{ e.id }}">{{ e.nome_fantasia or e.nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Observação</label>
+            <input type="text" name="obs" class="form-control" placeholder="Opcional">
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Importar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

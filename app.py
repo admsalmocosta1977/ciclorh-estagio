@@ -584,6 +584,27 @@ def init_db():
             cur.execute(
                 "INSERT INTO config (chave, valor) VALUES (%s, '') ON CONFLICT (chave) DO NOTHING",
                 (chave,))
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS nota_fiscal (
+            id SERIAL PRIMARY KEY,
+            numero TEXT NOT NULL,
+            codigo_verificacao TEXT,
+            data_emissao DATE NOT NULL,
+            competencia DATE,
+            empresa_id INTEGER REFERENCES empresa(id) ON DELETE SET NULL,
+            tomador_cnpj TEXT,
+            tomador_nome TEXT,
+            descricao_servicos TEXT,
+            valor_servicos NUMERIC(12,2),
+            valor_iss NUMERIC(12,2),
+            aliquota_iss NUMERIC(6,4),
+            valor_deducoes NUMERIC(12,2) DEFAULT 0,
+            valor_liquido NUMERIC(12,2),
+            xml_raw TEXT,
+            obs TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            created_by INTEGER REFERENCES usuario(id)
+        )""")
         cur.execute("""DO $$ BEGIN ALTER TABLE contrato ALTER COLUMN ch_diaria TYPE REAL USING ch_diaria::REAL; EXCEPTION WHEN OTHERS THEN NULL; END $$;""")
         cur.execute("""DO $$ BEGIN ALTER TABLE contrato ALTER COLUMN ch_semanal TYPE REAL USING ch_semanal::REAL; EXCEPTION WHEN OTHERS THEN NULL; END $$;""")
         cur.execute("SELECT id FROM usuario WHERE username = 'salmo'")
@@ -3291,6 +3312,176 @@ def admin_restaurar():
         flash(f'Erro na restauração: {e}', 'danger')
     return redirect(url_for('admin_backup'))
 
+
+# ─── NOTAS FISCAIS ────────────────────────────────────────────────────────────
+
+def _parse_nfse_xml(xml_text):
+    """Extrai campos de um XML NFS-e (padrão ABRASF / variantes municipais)."""
+    import xml.etree.ElementTree as ET
+    import re
+
+    def txt(root, *tags):
+        for tag in tags:
+            for el in root.iter():
+                local = el.tag.split('}')[-1] if '}' in el.tag else el.tag
+                if local == tag and el.text and el.text.strip():
+                    return el.text.strip()
+        return None
+
+    def to_dec(v):
+        try:
+            return float(v.replace(',', '.')) if v else None
+        except Exception:
+            return None
+
+    try:
+        root = ET.fromstring(xml_text.encode('utf-8'))
+    except Exception:
+        return None
+
+    numero            = txt(root, 'Numero', 'NumeroNfse', 'NumeroDaNfse')
+    cod_ver           = txt(root, 'CodigoVerificacao', 'Autenticidade')
+    data_emissao_raw  = txt(root, 'DataEmissao', 'DhEmi', 'DataEmissaoNfse')
+    competencia_raw   = txt(root, 'Competencia', 'DCompet')
+    discriminacao     = txt(root, 'Discriminacao', 'Descricao', 'xDiscriminacao')
+    val_serv          = to_dec(txt(root, 'ValorServicos', 'VServicos', 'vServ'))
+    val_iss           = to_dec(txt(root, 'ValorIss', 'ValorDoIss', 'vISS'))
+    aliquota          = to_dec(txt(root, 'Aliquota', 'AliquotaIss'))
+    val_ded           = to_dec(txt(root, 'ValorDeducoes', 'Deducoes'))
+    val_liq           = to_dec(txt(root, 'ValorLiquidoNfse', 'ValorLiquido', 'vLiquidoNfse'))
+    tom_cnpj          = txt(root, 'Cnpj', 'CNPJ')
+    tom_nome          = txt(root, 'RazaoSocial', 'xNome', 'NomeRazaoSocial')
+
+    # normaliza CNPJ (apenas dígitos)
+    if tom_cnpj:
+        tom_cnpj = re.sub(r'\D', '', tom_cnpj)
+
+    def parse_date(s):
+        if not s:
+            return None
+        s = s[:10]
+        try:
+            from datetime import datetime
+            return datetime.strptime(s, '%Y-%m-%d').date()
+        except Exception:
+            return None
+
+    return {
+        'numero':           numero,
+        'codigo_verificacao': cod_ver,
+        'data_emissao':     parse_date(data_emissao_raw),
+        'competencia':      parse_date(competencia_raw or data_emissao_raw),
+        'tomador_cnpj':     tom_cnpj,
+        'tomador_nome':     tom_nome,
+        'descricao_servicos': discriminacao,
+        'valor_servicos':   val_serv,
+        'valor_iss':        val_iss,
+        'aliquota_iss':     (aliquota / 100 if aliquota and aliquota > 1 else aliquota),
+        'valor_deducoes':   val_ded or 0,
+        'valor_liquido':    val_liq,
+    }
+
+
+@app.route('/notas-fiscais')
+@login_required
+def notas_fiscais_lista():
+    empresa_id = request.args.get('empresa_id', type=int)
+    mes        = request.args.get('mes', '')
+    empresas   = _q("SELECT id, nome_fantasia, nome FROM empresa ORDER BY nome_fantasia, nome") or []
+
+    filtros = []
+    params  = []
+    if empresa_id:
+        filtros.append('nf.empresa_id = %s')
+        params.append(empresa_id)
+    if mes:
+        filtros.append("TO_CHAR(nf.data_emissao, 'YYYY-MM') = %s")
+        params.append(mes)
+
+    where = ('WHERE ' + ' AND '.join(filtros)) if filtros else ''
+    notas = _q("""
+        SELECT nf.*, e.nome_fantasia AS emp_fantasia, e.nome AS emp_nome
+        FROM nota_fiscal nf
+        LEFT JOIN empresa e ON e.id = nf.empresa_id
+        %s
+        ORDER BY nf.data_emissao DESC, nf.id DESC
+    """ % where, tuple(params)) or []
+
+    total_val  = sum((n['valor_servicos'] or 0) for n in notas)
+    total_iss  = sum((n['valor_iss'] or 0) for n in notas)
+    total_liq  = sum((n['valor_liquido'] or 0) for n in notas)
+
+    return render_template('notas_fiscais/lista.html',
+        notas=notas, empresas=empresas,
+        empresa_id=empresa_id, mes=mes,
+        total_val=total_val, total_iss=total_iss, total_liq=total_liq,
+        fmt_date=fmt_date, br_currency=br_currency)
+
+
+@app.route('/notas-fiscais/upload', methods=['POST'])
+@login_required
+def notas_fiscais_upload():
+    arq = request.files.get('xml_file')
+    if not arq or not arq.filename:
+        flash('Selecione um arquivo XML.', 'danger')
+        return redirect(url_for('notas_fiscais_lista'))
+
+    xml_text = arq.read().decode('utf-8', errors='replace')
+    dados = _parse_nfse_xml(xml_text)
+    if not dados or not dados.get('numero') or not dados.get('data_emissao'):
+        flash('Não foi possível ler os dados obrigatórios do XML (número e data de emissão).', 'danger')
+        return redirect(url_for('notas_fiscais_lista'))
+
+    # tenta vincular empresa pelo CNPJ
+    empresa_id = None
+    if dados.get('tomador_cnpj'):
+        cnpj_digits = dados['tomador_cnpj']
+        emp = _q("""SELECT id FROM empresa
+                    WHERE regexp_replace(cnpj, '[^0-9]', '', 'g') = %s
+                    LIMIT 1""", (cnpj_digits,))
+        if emp:
+            empresa_id = emp[0]['id']
+
+    # empresa_id pode ser sobrescrito pelo select manual no form
+    empresa_id_manual = request.form.get('empresa_id', type=int)
+    if empresa_id_manual:
+        empresa_id = empresa_id_manual
+
+    nf_id = _ins("""
+        INSERT INTO nota_fiscal
+            (numero, codigo_verificacao, data_emissao, competencia,
+             empresa_id, tomador_cnpj, tomador_nome, descricao_servicos,
+             valor_servicos, valor_iss, aliquota_iss, valor_deducoes, valor_liquido,
+             xml_raw, obs, created_by)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        RETURNING id
+    """, (
+        dados['numero'], dados.get('codigo_verificacao'),
+        dados['data_emissao'], dados.get('competencia'),
+        empresa_id, dados.get('tomador_cnpj'), dados.get('tomador_nome'),
+        dados.get('descricao_servicos'),
+        dados.get('valor_servicos'), dados.get('valor_iss'),
+        dados.get('aliquota_iss'), dados.get('valor_deducoes', 0),
+        dados.get('valor_liquido'),
+        xml_text, request.form.get('obs', ''),
+        current_user.id
+    ))
+    _log('criar', 'nota_fiscal', nf_id, 'NFS-e %s importada via XML' % dados['numero'])
+    flash('NFS-e n.º %s importada com sucesso!' % dados['numero'], 'success')
+    return redirect(url_for('notas_fiscais_lista'))
+
+
+@app.route('/notas-fiscais/<int:id>/excluir', methods=['POST'])
+@admin_required
+def notas_fiscais_excluir(id):
+    nf = _q("SELECT numero FROM nota_fiscal WHERE id = %s", (id,))
+    _run("DELETE FROM nota_fiscal WHERE id = %s", (id,))
+    _log('excluir', 'nota_fiscal', id, 'NFS-e %s excluída' % (nf[0]['numero'] if nf else id))
+    flash('Nota fiscal excluída.', 'success')
+    return redirect(url_for('notas_fiscais_lista'))
+
+
+# ─── ADMIN ────────────────────────────────────────────────────────────────────
 
 @app.route('/admin/merge_ie')
 @admin_required

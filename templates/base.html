@@ -550,6 +550,9 @@
       <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener" class="nav-link">
         <i class="bi bi-receipt"></i> Emitir Nota Fiscal <i class="bi bi-box-arrow-up-right ms-auto" style="font-size:.65rem;opacity:.6"></i>
       </a>
+      <a href="{{ url_for('notas_fiscais_lista') }}" class="nav-link {% if ep == 'notas_fiscais_lista' %}active{% endif %}">
+        <i class="bi bi-file-earmark-text"></i> Notas Fiscais
+      </a>
       <a href="#" onclick="copiarLinkLanding(this);return false;" class="nav-link" title="Clique para copiar o link da landing page">
         <i class="bi bi-megaphone"></i> Landing Page <i class="bi bi-clipboard ms-auto" style="font-size:.65rem;opacity:.6"></i>
       </a>
@@ -723,6 +726,9 @@
     </a>
     <a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noopener" class="nav-link">
       <i class="bi bi-receipt"></i> Emitir Nota Fiscal <i class="bi bi-box-arrow-up-right ms-auto" style="font-size:.65rem;opacity:.6"></i>
+    </a>
+    <a href="{{ url_for('notas_fiscais_lista') }}" class="nav-link {% if ep == 'notas_fiscais_lista' %}active{% endif %}">
+      <i class="bi bi-file-earmark-text"></i> Notas Fiscais
     </a>
     <a href="#" onclick="copiarLinkLanding(this);return false;" class="nav-link" title="Clique para copiar o link da landing page">
       <i class="bi bi-megaphone"></i> Landing Page <i class="bi bi-clipboard ms-auto" style="font-size:.65rem;opacity:.6"></i>
