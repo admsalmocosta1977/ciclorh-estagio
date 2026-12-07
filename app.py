@@ -3316,69 +3316,126 @@ def admin_restaurar():
 # ─── NOTAS FISCAIS ────────────────────────────────────────────────────────────
 
 def _parse_nfse_xml(xml_text):
-    """Extrai campos de um XML NFS-e (padrão ABRASF / variantes municipais)."""
+    """Extrai campos de NFS-e XML.
+    Suporta NFS-e Nacional SPED v1.01 (sped.fazenda.gov.br) e ABRASF municipal.
+    """
     import xml.etree.ElementTree as ET
     import re
+    from datetime import datetime
 
-    def txt(root, *tags):
-        for tag in tags:
-            for el in root.iter():
-                local = el.tag.split('}')[-1] if '}' in el.tag else el.tag
-                if local == tag and el.text and el.text.strip():
-                    return el.text.strip()
-        return None
+    def parse_date(s):
+        if not s:
+            return None
+        try:
+            return datetime.strptime(s[:10], '%Y-%m-%d').date()
+        except Exception:
+            return None
 
     def to_dec(v):
         try:
-            return float(v.replace(',', '.')) if v else None
+            return float(str(v).replace(',', '.')) if v else None
         except Exception:
             return None
+
+    def loc(tag):
+        return tag.split('}')[-1] if '}' in tag else tag
+
+    def find_text(node, *tags):
+        for tag in tags:
+            el = node.find('.//{*}' + tag)
+            if el is not None and el.text and el.text.strip():
+                return el.text.strip()
+        return None
 
     try:
         root = ET.fromstring(xml_text.encode('utf-8'))
     except Exception:
         return None
 
-    numero            = txt(root, 'Numero', 'NumeroNfse', 'NumeroDaNfse')
-    cod_ver           = txt(root, 'CodigoVerificacao', 'Autenticidade')
-    data_emissao_raw  = txt(root, 'DataEmissao', 'DhEmi', 'DataEmissaoNfse')
-    competencia_raw   = txt(root, 'Competencia', 'DCompet')
-    discriminacao     = txt(root, 'Discriminacao', 'Descricao', 'xDiscriminacao')
-    val_serv          = to_dec(txt(root, 'ValorServicos', 'VServicos', 'vServ'))
-    val_iss           = to_dec(txt(root, 'ValorIss', 'ValorDoIss', 'vISS'))
-    aliquota          = to_dec(txt(root, 'Aliquota', 'AliquotaIss'))
-    val_ded           = to_dec(txt(root, 'ValorDeducoes', 'Deducoes'))
-    val_liq           = to_dec(txt(root, 'ValorLiquidoNfse', 'ValorLiquido', 'vLiquidoNfse'))
-    tom_cnpj          = txt(root, 'Cnpj', 'CNPJ')
-    tom_nome          = txt(root, 'RazaoSocial', 'xNome', 'NomeRazaoSocial')
+    # ── NFS-e Nacional SPED v1.01 (root tag = NFSe) ──────────────────────────
+    if loc(root.tag) == 'NFSe':
+        dps  = root.find('.//{*}infDPS')
+        toma = root.find('.//{*}toma')
 
-    # normaliza CNPJ (apenas dígitos)
+        numero        = find_text(root, 'nNFSe')
+        data_em_raw   = find_text(dps or root, 'dhEmi')
+        compet_raw    = find_text(dps or root, 'dCompet')
+        descricao     = find_text(dps or root, 'xDescServ')
+        val_serv      = to_dec(find_text(dps or root, 'vServ'))
+        val_liq       = to_dec(find_text(root, 'vLiq'))
+
+        # IBS + CBS substituem o ISS na reforma tributária
+        v_ibs = to_dec(find_text(root, 'vIBSTot'))
+        v_cbs = to_dec(find_text(root, 'vCBS'))
+        val_iss  = None
+        aliquota = None
+        if v_ibs is not None or v_cbs is not None:
+            val_iss = (v_ibs or 0) + (v_cbs or 0)
+            if val_serv and val_serv > 0:
+                aliquota = val_iss / val_serv
+
+        # tomador: busca dentro de <toma>
+        tom_cnpj = tom_nome = None
+        if toma is not None:
+            tom_cnpj = find_text(toma, 'CNPJ', 'CPF')
+            tom_nome = find_text(toma, 'xNome', 'RazaoSocial')
+        if not tom_cnpj:
+            # fallback: segundo CNPJ no doc (primeiro é do prestador)
+            cnpjs = [el.text.strip() for el in root.iter()
+                     if loc(el.tag) == 'CNPJ' and el.text and el.text.strip()]
+            if len(cnpjs) >= 2:
+                tom_cnpj = cnpjs[1]
+
+        if tom_cnpj:
+            tom_cnpj = re.sub(r'\D', '', tom_cnpj)
+
+        return {
+            'numero':             numero,
+            'codigo_verificacao': None,
+            'data_emissao':       parse_date(data_em_raw),
+            'competencia':        parse_date(compet_raw or data_em_raw),
+            'tomador_cnpj':       tom_cnpj,
+            'tomador_nome':       tom_nome,
+            'descricao_servicos': descricao,
+            'valor_servicos':     val_serv,
+            'valor_iss':          val_iss,
+            'aliquota_iss':       aliquota,
+            'valor_deducoes':     0,
+            'valor_liquido':      val_liq,
+        }
+
+    # ── ABRASF (formato municipal legado) ────────────────────────────────────
+    numero        = find_text(root, 'Numero', 'NumeroNfse', 'NumeroDaNfse')
+    cod_ver       = find_text(root, 'CodigoVerificacao', 'Autenticidade')
+    data_em_raw   = find_text(root, 'DataEmissao', 'DataEmissaoNfse')
+    compet_raw    = find_text(root, 'Competencia', 'DCompet')
+    discriminacao = find_text(root, 'Discriminacao', 'Descricao', 'xDiscriminacao')
+    val_serv      = to_dec(find_text(root, 'ValorServicos', 'VServicos'))
+    val_iss       = to_dec(find_text(root, 'ValorIss', 'ValorDoIss'))
+    aliquota      = to_dec(find_text(root, 'Aliquota', 'AliquotaIss'))
+    val_ded       = to_dec(find_text(root, 'ValorDeducoes', 'Deducoes'))
+    val_liq       = to_dec(find_text(root, 'ValorLiquidoNfse', 'ValorLiquido'))
+
+    cnpjs = [el.text.strip() for el in root.iter()
+             if loc(el.tag) in ('Cnpj', 'CNPJ') and el.text and el.text.strip()]
+    tom_cnpj = cnpjs[1] if len(cnpjs) >= 2 else (cnpjs[0] if cnpjs else None)
+    tom_nome = find_text(root, 'RazaoSocial', 'xNome', 'NomeRazaoSocial')
     if tom_cnpj:
         tom_cnpj = re.sub(r'\D', '', tom_cnpj)
 
-    def parse_date(s):
-        if not s:
-            return None
-        s = s[:10]
-        try:
-            from datetime import datetime
-            return datetime.strptime(s, '%Y-%m-%d').date()
-        except Exception:
-            return None
-
     return {
-        'numero':           numero,
+        'numero':             numero,
         'codigo_verificacao': cod_ver,
-        'data_emissao':     parse_date(data_emissao_raw),
-        'competencia':      parse_date(competencia_raw or data_emissao_raw),
-        'tomador_cnpj':     tom_cnpj,
-        'tomador_nome':     tom_nome,
+        'data_emissao':       parse_date(data_em_raw),
+        'competencia':        parse_date(compet_raw or data_em_raw),
+        'tomador_cnpj':       tom_cnpj,
+        'tomador_nome':       tom_nome,
         'descricao_servicos': discriminacao,
-        'valor_servicos':   val_serv,
-        'valor_iss':        val_iss,
-        'aliquota_iss':     (aliquota / 100 if aliquota and aliquota > 1 else aliquota),
-        'valor_deducoes':   val_ded or 0,
-        'valor_liquido':    val_liq,
+        'valor_servicos':     val_serv,
+        'valor_iss':          val_iss,
+        'aliquota_iss':       (aliquota / 100 if aliquota and aliquota > 1 else aliquota),
+        'valor_deducoes':     val_ded or 0,
+        'valor_liquido':      val_liq,
     }
 
 
