@@ -3478,54 +3478,57 @@ def notas_fiscais_lista():
 @app.route('/notas-fiscais/upload', methods=['POST'])
 @login_required
 def notas_fiscais_upload():
-    arq = request.files.get('xml_file')
-    if not arq or not arq.filename:
-        flash('Selecione um arquivo XML.', 'danger')
+    import traceback as _tb
+    try:
+        arq = request.files.get('xml_file')
+        if not arq or not arq.filename:
+            flash('Selecione um arquivo XML.', 'danger')
+            return redirect(url_for('notas_fiscais_lista'))
+
+        xml_text = arq.read().decode('utf-8', errors='replace')
+        dados = _parse_nfse_xml(xml_text)
+
+        if not dados or not dados.get('numero') or not dados.get('data_emissao'):
+            flash('Não foi possível ler os dados obrigatórios do XML (número e data de emissão).', 'danger')
+            return redirect(url_for('notas_fiscais_lista'))
+
+        empresa_id = None
+        if dados.get('tomador_cnpj'):
+            cnpj_digits = dados['tomador_cnpj']
+            emp = _q("""SELECT id FROM empresa
+                        WHERE regexp_replace(cnpj, '[^0-9]', '', 'g') = %s
+                        LIMIT 1""", (cnpj_digits,))
+            if emp:
+                empresa_id = emp[0]['id']
+
+        empresa_id_manual = request.form.get('empresa_id', type=int)
+        if empresa_id_manual:
+            empresa_id = empresa_id_manual
+
+        nf_id = _ins("""
+            INSERT INTO nota_fiscal
+                (numero, codigo_verificacao, data_emissao, competencia,
+                 empresa_id, tomador_cnpj, tomador_nome, descricao_servicos,
+                 valor_servicos, valor_iss, aliquota_iss, valor_deducoes, valor_liquido,
+                 xml_raw, obs, created_by)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            RETURNING id
+        """, (
+            dados['numero'], dados.get('codigo_verificacao'),
+            dados['data_emissao'], dados.get('competencia'),
+            empresa_id, dados.get('tomador_cnpj'), dados.get('tomador_nome'),
+            dados.get('descricao_servicos'),
+            dados.get('valor_servicos'), dados.get('valor_iss'),
+            dados.get('aliquota_iss'), dados.get('valor_deducoes', 0),
+            dados.get('valor_liquido'),
+            xml_text, request.form.get('obs', ''),
+            current_user.id
+        ))
+        _log('criar', 'nota_fiscal', nf_id, 'NFS-e %s importada via XML' % dados['numero'])
+        flash('NFS-e n.º %s importada com sucesso!' % dados['numero'], 'success')
         return redirect(url_for('notas_fiscais_lista'))
-
-    xml_text = arq.read().decode('utf-8', errors='replace')
-    dados = _parse_nfse_xml(xml_text)
-    if not dados or not dados.get('numero') or not dados.get('data_emissao'):
-        flash('Não foi possível ler os dados obrigatórios do XML (número e data de emissão).', 'danger')
-        return redirect(url_for('notas_fiscais_lista'))
-
-    # tenta vincular empresa pelo CNPJ
-    empresa_id = None
-    if dados.get('tomador_cnpj'):
-        cnpj_digits = dados['tomador_cnpj']
-        emp = _q("""SELECT id FROM empresa
-                    WHERE regexp_replace(cnpj, '[^0-9]', '', 'g') = %s
-                    LIMIT 1""", (cnpj_digits,))
-        if emp:
-            empresa_id = emp[0]['id']
-
-    # empresa_id pode ser sobrescrito pelo select manual no form
-    empresa_id_manual = request.form.get('empresa_id', type=int)
-    if empresa_id_manual:
-        empresa_id = empresa_id_manual
-
-    nf_id = _ins("""
-        INSERT INTO nota_fiscal
-            (numero, codigo_verificacao, data_emissao, competencia,
-             empresa_id, tomador_cnpj, tomador_nome, descricao_servicos,
-             valor_servicos, valor_iss, aliquota_iss, valor_deducoes, valor_liquido,
-             xml_raw, obs, created_by)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        RETURNING id
-    """, (
-        dados['numero'], dados.get('codigo_verificacao'),
-        dados['data_emissao'], dados.get('competencia'),
-        empresa_id, dados.get('tomador_cnpj'), dados.get('tomador_nome'),
-        dados.get('descricao_servicos'),
-        dados.get('valor_servicos'), dados.get('valor_iss'),
-        dados.get('aliquota_iss'), dados.get('valor_deducoes', 0),
-        dados.get('valor_liquido'),
-        xml_text, request.form.get('obs', ''),
-        current_user.id
-    ))
-    _log('criar', 'nota_fiscal', nf_id, 'NFS-e %s importada via XML' % dados['numero'])
-    flash('NFS-e n.º %s importada com sucesso!' % dados['numero'], 'success')
-    return redirect(url_for('notas_fiscais_lista'))
+    except Exception:
+        return '<pre style="color:red">ERRO:\n' + _tb.format_exc() + '</pre>', 500
 
 
 @app.route('/notas-fiscais/<int:id>/excluir', methods=['POST'])
