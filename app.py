@@ -3512,7 +3512,6 @@ def notas_fiscais_upload():
                  valor_servicos, valor_iss, aliquota_iss, valor_deducoes, valor_liquido,
                  xml_raw, obs, created_by)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            RETURNING id
         """, (
             dados['numero'], dados.get('codigo_verificacao'),
             dados['data_emissao'], dados.get('competencia'),
