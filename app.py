@@ -605,6 +605,9 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             created_by INTEGER REFERENCES usuario(id)
         )""")
+        for _col, _typ in [('cod_trib_nacional','TEXT'), ('desc_trib_nacional','TEXT'),
+                            ('cod_nbs','TEXT'), ('desc_nbs','TEXT')]:
+            cur.execute(f"ALTER TABLE nota_fiscal ADD COLUMN IF NOT EXISTS {_col} {_typ}")
         cur.execute("""DO $$ BEGIN ALTER TABLE contrato ALTER COLUMN ch_diaria TYPE REAL USING ch_diaria::REAL; EXCEPTION WHEN OTHERS THEN NULL; END $$;""")
         cur.execute("""DO $$ BEGIN ALTER TABLE contrato ALTER COLUMN ch_semanal TYPE REAL USING ch_semanal::REAL; EXCEPTION WHEN OTHERS THEN NULL; END $$;""")
         cur.execute("SELECT id FROM usuario WHERE username = 'salmo'")
@@ -3364,6 +3367,11 @@ def _parse_nfse_xml(xml_text):
         val_serv      = to_dec(find_text(dps or root, 'vServ'))
         val_liq       = to_dec(find_text(root, 'vLiq'))
 
+        cod_trib = find_text(dps or root, 'cTribNac')
+        desc_trib = find_text(root, 'xTribNac')
+        cod_nbs  = find_text(dps or root, 'cNBS')
+        desc_nbs = find_text(root, 'xNBS')
+
         # IBS + CBS substituem o ISS na reforma tributária
         v_ibs = to_dec(find_text(root, 'vIBSTot'))
         v_cbs = to_dec(find_text(root, 'vCBS'))
@@ -3380,7 +3388,6 @@ def _parse_nfse_xml(xml_text):
             tom_cnpj = find_text(toma, 'CNPJ', 'CPF')
             tom_nome = find_text(toma, 'xNome', 'RazaoSocial')
         if not tom_cnpj:
-            # fallback: segundo CNPJ no doc (primeiro é do prestador)
             cnpjs = [el.text.strip() for el in root.iter()
                      if loc(el.tag) == 'CNPJ' and el.text and el.text.strip()]
             if len(cnpjs) >= 2:
@@ -3390,18 +3397,22 @@ def _parse_nfse_xml(xml_text):
             tom_cnpj = re.sub(r'\D', '', tom_cnpj)
 
         return {
-            'numero':             numero,
-            'codigo_verificacao': None,
-            'data_emissao':       parse_date(data_em_raw),
-            'competencia':        parse_date(compet_raw or data_em_raw),
-            'tomador_cnpj':       tom_cnpj,
-            'tomador_nome':       tom_nome,
-            'descricao_servicos': descricao,
-            'valor_servicos':     val_serv,
-            'valor_iss':          val_iss,
-            'aliquota_iss':       aliquota,
-            'valor_deducoes':     0,
-            'valor_liquido':      val_liq,
+            'numero':              numero,
+            'codigo_verificacao':  None,
+            'data_emissao':        parse_date(data_em_raw),
+            'competencia':         parse_date(compet_raw or data_em_raw),
+            'tomador_cnpj':        tom_cnpj,
+            'tomador_nome':        tom_nome,
+            'descricao_servicos':  descricao,
+            'valor_servicos':      val_serv,
+            'valor_iss':           val_iss,
+            'aliquota_iss':        aliquota,
+            'valor_deducoes':      0,
+            'valor_liquido':       val_liq,
+            'cod_trib_nacional':   cod_trib,
+            'desc_trib_nacional':  desc_trib,
+            'cod_nbs':             cod_nbs,
+            'desc_nbs':            desc_nbs,
         }
 
     # ── ABRASF (formato municipal legado) ────────────────────────────────────
@@ -3424,18 +3435,22 @@ def _parse_nfse_xml(xml_text):
         tom_cnpj = re.sub(r'\D', '', tom_cnpj)
 
     return {
-        'numero':             numero,
-        'codigo_verificacao': cod_ver,
-        'data_emissao':       parse_date(data_em_raw),
-        'competencia':        parse_date(compet_raw or data_em_raw),
-        'tomador_cnpj':       tom_cnpj,
-        'tomador_nome':       tom_nome,
-        'descricao_servicos': discriminacao,
-        'valor_servicos':     val_serv,
-        'valor_iss':          val_iss,
-        'aliquota_iss':       (aliquota / 100 if aliquota and aliquota > 1 else aliquota),
-        'valor_deducoes':     val_ded or 0,
-        'valor_liquido':      val_liq,
+        'numero':              numero,
+        'codigo_verificacao':  cod_ver,
+        'data_emissao':        parse_date(data_em_raw),
+        'competencia':         parse_date(compet_raw or data_em_raw),
+        'tomador_cnpj':        tom_cnpj,
+        'tomador_nome':        tom_nome,
+        'descricao_servicos':  discriminacao,
+        'valor_servicos':      val_serv,
+        'valor_iss':           val_iss,
+        'aliquota_iss':        (aliquota / 100 if aliquota and aliquota > 1 else aliquota),
+        'valor_deducoes':      val_ded or 0,
+        'valor_liquido':       val_liq,
+        'cod_trib_nacional':   None,
+        'desc_trib_nacional':  None,
+        'cod_nbs':             None,
+        'desc_nbs':            None,
     }
 
 
@@ -3510,8 +3525,9 @@ def notas_fiscais_upload():
                 (numero, codigo_verificacao, data_emissao, competencia,
                  empresa_id, tomador_cnpj, tomador_nome, descricao_servicos,
                  valor_servicos, valor_iss, aliquota_iss, valor_deducoes, valor_liquido,
+                 cod_trib_nacional, desc_trib_nacional, cod_nbs, desc_nbs,
                  xml_raw, obs, created_by)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """, (
             dados['numero'], dados.get('codigo_verificacao'),
             dados['data_emissao'], dados.get('competencia'),
@@ -3520,6 +3536,8 @@ def notas_fiscais_upload():
             dados.get('valor_servicos'), dados.get('valor_iss'),
             dados.get('aliquota_iss'), dados.get('valor_deducoes', 0),
             dados.get('valor_liquido'),
+            dados.get('cod_trib_nacional'), dados.get('desc_trib_nacional'),
+            dados.get('cod_nbs'), dados.get('desc_nbs'),
             xml_text, request.form.get('obs', ''),
             current_user.id
         ))

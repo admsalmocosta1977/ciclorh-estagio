@@ -141,6 +141,21 @@
       </div>
       <div class="modal-body">
         <p class="small" style="white-space:pre-wrap">{{ n.descricao_servicos or '—' }}</p>
+        {% if n.cod_trib_nacional or n.desc_trib_nacional %}
+        <hr>
+        <p class="small mb-1">
+          <strong>Tributação Nacional:</strong>
+          {% if n.cod_trib_nacional %}<code>{{ n.cod_trib_nacional }}</code>{% endif %}
+          {% if n.desc_trib_nacional %} — {{ n.desc_trib_nacional }}{% endif %}
+        </p>
+        {% endif %}
+        {% if n.cod_nbs or n.desc_nbs %}
+        <p class="small mb-1">
+          <strong>NBS:</strong>
+          {% if n.cod_nbs %}<code>{{ n.cod_nbs }}</code>{% endif %}
+          {% if n.desc_nbs %} — {{ n.desc_nbs }}{% endif %}
+        </p>
+        {% endif %}
         {% if n.obs %}<hr><p class="small text-muted"><strong>Obs:</strong> {{ n.obs }}</p>{% endif %}
       </div>
     </div>
